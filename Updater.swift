@@ -1,5 +1,13 @@
 import Cocoa
 import CryptoKit
+import UserNotifications
+
+func prefersRussian(_ languages: [String]) -> Bool {
+    languages.compactMap { Locale(identifier: $0).language.languageCode?.identifier }
+        .first { $0 == "en" || $0 == "ru" } == "ru"
+}
+private let russian = prefersRussian(Locale.preferredLanguages)
+func L(_ ru: String, _ en: String) -> String { russian ? ru : en }
 
 struct UpdateFailure: LocalizedError {
     let message: String
@@ -26,12 +34,12 @@ struct UpdatePackage: Decodable {
         let fields = value.components(separatedBy: ".")
         let numbers = fields.compactMap { Int($0) }
         guard fields.count == 3, numbers.count == 3, numbers.allSatisfy({ $0 >= 0 }),
-              numbers.map({ String($0) }) == fields else { throw UpdateFailure("Некорректный номер версии.") }
+              numbers.map({ String($0) }) == fields else { throw UpdateFailure(L("Некорректный номер версии.", "Invalid version number.")) }
         return numbers
     }
 
     func newer(than current: String) throws -> Bool {
-        guard !draft, !prerelease, tag_name.first == "v" else { throw UpdateFailure("Ожидался стабильный релиз.") }
+        guard !draft, !prerelease, tag_name.first == "v" else { throw UpdateFailure(L("Ожидался стабильный релиз.", "Expected a stable release.")) }
         return try Self.parts(current).lexicographicallyPrecedes(Self.parts(version))
     }
 
@@ -40,7 +48,7 @@ struct UpdatePackage: Decodable {
         guard matches.count == 1, let a = matches.first, (1...52428800).contains(a.size),
               a.browser_download_url == "https://github.com/\(Self.repo)/releases/download/\(tag_name)/FirstClick.zip",
               let digest = a.digest, digest.hasPrefix("sha256:"), digest.count == 71
-        else { throw UpdateFailure("Нет подходящего архива с контрольной суммой GitHub.") }
+        else { throw UpdateFailure(L("Нет подходящего архива с контрольной суммой GitHub.", "No matching archive with a GitHub checksum.")) }
         return a
     }
 
@@ -51,7 +59,7 @@ struct UpdatePackage: Decodable {
     func verify(_ bytes: Data) throws {
         let a = try asset()
         guard bytes.count == a.size, Self.hash(bytes) == a.digest else {
-            throw UpdateFailure("Контрольная сумма или размер архива не совпадают.")
+            throw UpdateFailure(L("Контрольная сумма или размер архива не совпадают.", "Archive size or checksum mismatch."))
         }
     }
 
@@ -77,7 +85,7 @@ func checkedTool(_ path: String, _ arguments: [String]) throws {
     task.arguments = arguments
     try task.run()
     task.waitUntilExit()
-    guard task.terminationStatus == 0 else { throw UpdateFailure("Проверка или распаковка приложения не удалась.") }
+    guard task.terminationStatus == 0 else { throw UpdateFailure(L("Проверка или распаковка приложения не удалась.", "Could not extract or verify the app.")) }
 }
 
 func verifyReleaseSigner(_ app: URL) throws {
@@ -86,7 +94,7 @@ func verifyReleaseSigner(_ app: URL) throws {
     do {
         try checkedTool("/usr/bin/codesign", ["--verify", "--strict", "-R=" + requirement, app.path])
     } catch {
-        throw UpdateFailure("Подпись обновления не совпадает с сертификатом FirstClick. Установка отменена.")
+        throw UpdateFailure(L("Подпись обновления не совпадает с сертификатом FirstClick. Установка отменена.", "The update signature does not match the FirstClick certificate. Installation cancelled."))
     }
 }
 
@@ -98,11 +106,11 @@ func unpackUpdate(_ data: Data, version: String, directory: URL, checkSigner: (U
     let fm = FileManager.default
     guard let items = fm.enumerator(at:app,includingPropertiesForKeys:[.isSymbolicLinkKey]),
           try app.resourceValues(forKeys:[.isSymbolicLinkKey]).isSymbolicLink == false else {
-        throw UpdateFailure("Неверная структура архива.")
+        throw UpdateFailure(L("Неверная структура архива.", "Invalid archive structure."))
     }
     for case let file as URL in items {
         if try file.resourceValues(forKeys:[.isSymbolicLinkKey]).isSymbolicLink == true {
-            throw UpdateFailure("В архиве обнаружена символическая ссылка.")
+            throw UpdateFailure(L("В архиве обнаружена символическая ссылка.", "The archive contains a symbolic link."))
         }
     }
     try checkedTool("/usr/bin/codesign",["--verify","--deep","--strict",app.path])
@@ -110,63 +118,112 @@ func unpackUpdate(_ data: Data, version: String, directory: URL, checkSigner: (U
     guard let b = Bundle(url:app), b.bundleIdentifier == "local.dennes544.FirstClick",
           b.infoDictionary?["CFBundleShortVersionString"] as? String == version,
           b.infoDictionary?["CFBundleExecutable"] as? String == "FirstClick" else {
-        throw UpdateFailure("Версия или идентификатор приложения не совпадают.")
+        throw UpdateFailure(L("Версия или идентификатор приложения не совпадают.", "App version or bundle identifier mismatch."))
     }
     return app
 }
 
-@MainActor final class Updater {
+@MainActor final class Updater: NSObject, ObservableObject, UNUserNotificationCenterDelegate {
     static let shared = Updater()
-    private var running = false
+    @Published private(set) var running = false
+    @Published private(set) var available: String?
+    private let defaults = UserDefaults.standard
+
+    nonisolated static func due(last: Date?, now: Date) -> Bool {
+        guard let last else { return true }
+        return last > now || now.timeIntervalSince(last) >= 86400
+    }
+
+    func checkIfDue() {
+        guard defaults.bool(forKey: "AutoCheck"), !running,
+              Self.due(last: defaults.object(forKey: "LastCheck") as? Date, now: Date()) else { return }
+        check(background: true)
+    }
+
+    func enableNotifications() {
+        Task {
+            _ = try? await UNUserNotificationCenter.current().requestAuthorization(options: [.alert])
+            checkIfDue()
+        }
+    }
+
+    nonisolated func userNotificationCenter(_ center: UNUserNotificationCenter, willPresent notification: UNNotification, withCompletionHandler done: @escaping (UNNotificationPresentationOptions) -> Void) {
+        done([.banner, .list])
+    }
+
+    nonisolated func userNotificationCenter(_ center: UNUserNotificationCenter, didReceive response: UNNotificationResponse, withCompletionHandler done: @escaping () -> Void) {
+        Task { @MainActor in self.check() }
+        done()
+    }
+
+    private func notify(_ version: String) async {
+        guard defaults.string(forKey: "NotifiedVersion") != version else { return }
+        let content = UNMutableNotificationContent()
+        content.title = L("Доступна версия ", "Update available · ") + "FirstClick " + version
+        content.body = L("Нажмите, чтобы посмотреть обновление.", "Click to review the update.")
+        do {
+            try await UNUserNotificationCenter.current().add(UNNotificationRequest(identifier: "FirstClick.update", content: content, trigger: nil))
+            defaults.set(version, forKey: "NotifiedVersion")
+        } catch { /* The version remains visible in Settings. */ }
+    }
     private let fm = FileManager.default
     @discardableResult private func alert(_ title:String, _ text:String, accept:String? = nil) -> Bool {
         let a = NSAlert()
         a.messageText = title
         a.informativeText = text
         a.addButton(withTitle:accept ?? "OK")
-        if accept != nil { a.addButton(withTitle:"Отмена") }
+        if accept != nil { a.addButton(withTitle:L("Отмена", "Cancel")) }
         NSApp.activate()
         return a.runModal() == .alertFirstButtonReturn
     }
 
-    func check() {
+    func check(background: Bool = false) {
         guard !running else { return }
         running = true
         Task {
             defer { running = false }
-            do { try await run() }
+            do { try await run(background: background) }
             catch {
-                if alert("Обновление не завершено",error.localizedDescription,accept:"Открыть релизы") {
+                if background { return }
+                if alert(L("Обновление не завершено", "Update failed"),error.localizedDescription,accept:L("Открыть релизы", "Open Releases")) {
                     NSWorkspace.shared.open(URL(string:"https://github.com/dennes544/FirstClick/releases")!)
                 }
             }
         }
     }
 
-    private func run() async throws {
+    private func run(background: Bool) async throws {
         let session = URLSession(configuration:.ephemeral)
         defer { session.invalidateAndCancel() }
         var req = URLRequest(url:UpdatePackage.endpoint,timeoutInterval:20)
         req.setValue("FirstClick-macOS",forHTTPHeaderField:"User-Agent")
         let (json,response) = try await session.data(for:req)
         let status = (response as? HTTPURLResponse)?.statusCode
-        if status == 404 {alert("Релиз не найден","На GitHub пока нет доступного стабильного выпуска.");return}
-        guard status == 200 else {throw UpdateFailure("GitHub вернул ошибку HTTP \(status ?? 0).")}
+        if status == 404 {if background {return}; alert(L("Релиз не найден", "Release not found"),L("На GitHub пока нет доступного стабильного выпуска.", "No stable release is available on GitHub yet."));return}
+        guard status == 200 else {throw UpdateFailure(L("GitHub вернул ошибку HTTP \(status ?? 0).", "GitHub returned HTTP error \(status ?? 0)."))}
         let package = try JSONDecoder().decode(UpdatePackage.self,from:json)
         let current = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? ""
-        guard try package.newer(than:current) else {alert("Новых версий нет","Установлена версия \(current).");return}
+        let newer = try package.newer(than:current)
+        if background && !defaults.bool(forKey: "AutoCheck") { return }
+        defaults.set(Date(), forKey: "LastCheck")
+        guard newer else {
+            available = nil
+            if background { return }
+            alert(L("Новых версий нет", "FirstClick is up to date"),L("Установлена версия \(current).", "Installed version \(current)."));return}
         let asset = try package.asset()
+        available = package.version
+        if background { await notify(package.version); return }
         guard let url = URL(string:asset.browser_download_url),
-              alert("Обновить FirstClick до \(package.version)?",
-                    "Версия \(current) будет заменена, затем приложение перезапустится. Архив проверяется по SHA-256 GitHub. Проверяется сертификат FirstClick. Нотариального заверения Apple нет. Может потребоваться повторный доступ к управлению Mac.",
-                    accept:"Скачать и установить") else {return}
+              alert(L("Обновить FirstClick до \(package.version)?", "Update FirstClick to \(package.version)?"),
+                    L("Версия \(current) будет заменена, затем приложение перезапустится. Архив проверяется по SHA-256 GitHub. Проверяется сертификат FirstClick. Нотариального заверения Apple нет. Может потребоваться повторный доступ к управлению Mac.", "FirstClick \(current) will be replaced and relaunched. The app checks the GitHub checksum and FirstClick certificate. This release is not notarized by Apple. You may need to grant Accessibility access again."),
+                    accept:L("Скачать и установить", "Download and Install")) else {return}
         let live = Bundle.main.bundleURL
         let parent = live.deletingLastPathComponent()
         guard live.lastPathComponent == "FirstClick.app", fm.isWritableFile(atPath:parent.path),
-              !live.path.contains("/AppTranslocation/") else {throw UpdateFailure("Переместите FirstClick в доступную для записи папку «Программы».")}
+              !live.path.contains("/AppTranslocation/") else {throw UpdateFailure(L("Переместите FirstClick в доступную для записи папку «Программы».", "Move FirstClick to a writable Applications folder."))}
         let (data,reply) = try await session.data(from:url)
         guard (reply as? HTTPURLResponse)?.statusCode == 200, reply.url?.scheme == "https" else {
-            throw UpdateFailure("Не удалось скачать архив.")
+            throw UpdateFailure(L("Не удалось скачать архив.", "Could not download the archive."))
         }
         try package.verify(data)
         let stage = try fm.url(for:.itemReplacementDirectory,in:.userDomainMask,appropriateFor:live,create:true)
@@ -181,8 +238,8 @@ func unpackUpdate(_ data: Data, version: String, directory: URL, checkSigner: (U
             _ = try await NSWorkspace.shared.openApplication(at:live,configuration:config)
         } catch {
             do { _ = try fm.replaceItemAt(live,withItemAt:old,options:.usingNewMetadataOnly) }
-            catch { throw UpdateFailure("Не удалось восстановить приложение. Копия сохранена в \(old.path)") }
-            throw UpdateFailure("Новая версия не запустилась. Восстановлена предыдущая версия.")
+            catch { throw UpdateFailure(L("Не удалось восстановить приложение. Копия сохранена в \(old.path)", "Could not restore the app. A backup is available at \(old.path)")) }
+            throw UpdateFailure(L("Новая версия не запустилась. Восстановлена предыдущая версия.", "The new version could not launch. The previous version was restored."))
         }
         try? fm.removeItem(at:old)
         NSApp.terminate(nil)

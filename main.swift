@@ -1,3 +1,4 @@
+import UserNotifications
 import Cocoa
 import SwiftUI
 import ApplicationServices
@@ -13,6 +14,27 @@ if CommandLine.arguments.contains("--test") {
     precondition(!eligible(.maskCommand,1) && !eligible(.maskShift,1) && !eligible([],2))
     precondition(excelGrid("com.microsoft.Excel","AXLayoutArea"))
     precondition(!excelGrid("com.microsoft.Word","AXLayoutArea") && !excelGrid("com.microsoft.Excel","AXButton"))
+    let suite = "FirstClickTests." + UUID().uuidString
+    let store = UserDefaults(suiteName: suite)!
+    store.set(["test.editor": "Editor", Options.excelID: "Excel"], forKey: "Excluded")
+    store.set(45.0, forKey: "DelayMS")
+    let options = Options(store: store)
+    precondition(options.profiles["test.editor"]?.enabled == false)
+    precondition(options.profiles[Options.excelID]?.delay == 45)
+    precondition(options.profiles[Options.excelID]?.enabled == false)
+    options.profiles["test.editor"] = Profile(name: "Editor", delay: 20)
+    options.showIcon = false
+    options.automatic = true
+    let saved = Options(store: store)
+    precondition(saved.profiles["test.editor"] == Profile(name: "Editor", delay: 20))
+    precondition(!saved.showIcon && saved.automatic)
+    store.removePersistentDomain(forName: suite)
+    precondition(prefersRussian(["ru-RU", "en-US"]) && !prefersRussian(["en-GB","ru"]))
+    let now = Date()
+    precondition(Updater.due(last: nil, now: now))
+    precondition(!Updater.due(last: now.addingTimeInterval(-86399), now: now))
+    precondition(Updater.due(last: now.addingTimeInterval(-86400), now: now))
+    print("Profiles, migration, languages and update schedule OK")
     UpdatePackage.test()
     print("Filters OK")
     exit(0)
@@ -38,8 +60,8 @@ final class Controller: NSObject, NSApplicationDelegate {
     @objc func settings() {
         if panel == nil {
             let w=NSWindow(contentViewController:NSHostingController(rootView:SettingsView()))
+            w.title = L("Настройки FirstClick", "FirstClick Settings")
             w.styleMask=[.titled,.closable,.miniaturizable]
-            w.title="Настройки FirstClick"
             w.isReleasedWhenClosed=false
             w.center()
             panel=w
@@ -49,19 +71,29 @@ final class Controller: NSObject, NSApplicationDelegate {
     }
     func applicationShouldHandleReopen(_ sender:NSApplication,hasVisibleWindows flag:Bool)->Bool {settings();return true}
     let stats = NSMenuItem()
-    let toggle = NSMenuItem(title:"Включить",action:#selector(pause),keyEquivalent:"")
-    let permission = NSMenuItem(title:"Открыть универсальный доступ…",action:#selector(access),keyEquivalent:"")
+    let toggle = NSMenuItem(title:L("Включить", "Enable"),action:#selector(pause),keyEquivalent:"")
+    let permission = NSMenuItem(title:L("Открыть универсальный доступ…", "Open Accessibility…"),action:#selector(access),keyEquivalent:"")
     func applicationDidFinishLaunching(_ notification:Notification) {
         AXUIElementSetMessagingTimeout(system,0.025)
         let menu = NSMenu()
-        let check=NSMenuItem(title:"Проверить обновления…",action:#selector(checkUpdates),keyEquivalent:"")
-        let prefs=NSMenuItem(title:"Настройки…",action:#selector(settings),keyEquivalent:",")
+        let check=NSMenuItem(title:L("Проверить обновления…", "Check for Updates…"),action:#selector(checkUpdates),keyEquivalent:"")
+        let prefs=NSMenuItem(title:L("Настройки…", "Settings…"),action:#selector(settings),keyEquivalent:",")
         for row in [stats,prefs,check,toggle,permission] { row.target=self; menu.addItem(row) }
         menu.addItem(.separator())
-        menu.addItem(withTitle:"Завершить FirstClick",action:#selector(NSApplication.terminate(_:)),keyEquivalent:"q")
+        menu.addItem(withTitle:L("Завершить FirstClick", "Quit FirstClick"),action:#selector(NSApplication.terminate(_:)),keyEquivalent:"q")
         item.menu=menu
         if CommandLine.arguments.contains("--preview") {settings();return}
+        item.isVisible = Options.shared.showIcon
+        if !AXIsProcessTrusted() {
+            _ = AXIsProcessTrustedWithOptions(["AXTrustedCheckOptionPrompt": true] as CFDictionary)
+            settings()
+        }
         update()
+        UNUserNotificationCenter.current().delegate = Updater.shared
+        Updater.shared.checkIfDue()
+        Timer.scheduledTimer(withTimeInterval: 3600, repeats: true) { _ in
+            Task { @MainActor in Updater.shared.checkIfDue() }
+        }
         Timer.scheduledTimer(withTimeInterval:2,repeats:true){ [weak self] _ in self?.update() }
     }
     @objc func access() {
@@ -70,6 +102,11 @@ final class Controller: NSObject, NSApplicationDelegate {
     }
     @MainActor @objc func checkUpdates() { Updater.shared.check() }
     @objc func pause() { enabled.toggle(); update() }
+    var statusText: String {
+        if !trusted { return L("Нужен универсальный доступ", "Accessibility access required") }
+        if !enabled { return L("Пауза", "Paused") }
+        return tap != nil ? L("Работает", "Active") : L("Нет доступа к событиям", "Event access unavailable")
+    }
     func update() {
         trusted=AXIsProcessTrusted()
         if trusted && enabled && tap == nil {
@@ -87,11 +124,11 @@ final class Controller: NSObject, NSApplicationDelegate {
         }
         let active=enabled && trusted && tap != nil
         if let tap,CGEvent.tapIsEnabled(tap:tap) != active {CGEvent.tapEnable(tap:tap,enable:active)}
-        let status = !trusted ? "Нужен универсальный доступ" : !enabled ? "Пауза" : active ? "Работает" : "Нет доступа к событиям"
+        let status = statusText
         stats.title="FirstClick · "+status
-        toggle.title=enabled ? "Приостановить" : "Возобновить"
+        toggle.title=enabled ? L("Приостановить", "Pause") : L("Возобновить", "Resume")
         item.button?.image=NSImage(systemSymbolName:active ? "cursorarrow.click.2" : "cursorarrow.slash",accessibilityDescription:"FirstClick") ?? NSImage(systemSymbolName:"cursorarrow",accessibilityDescription:"FirstClick")
-        item.button?.toolTip="FirstClick · \(status) · Активаций: \(clicks) · Пропущено: \(failures)"
+        item.button?.toolTip=stats.title + L(" · Активаций: \(clicks) · Пропущено: \(failures)", " · Activated: \(clicks) · Missed: \(failures)")
     }
     func prepare(_ event:CGEvent) {
         guard eligible(event.flags,event.getIntegerValueField(.mouseEventClickState)),
@@ -103,7 +140,9 @@ final class Controller: NSObject, NSApplicationDelegate {
         guard AXUIElementGetPid(hit,&pid) == .success, pid != getpid(),
               let app=NSRunningApplication(processIdentifier:pid),app.activationPolicy == .regular else {return}
         let options=Options.shared
-        if let id=app.bundleIdentifier,options.excluded[id] != nil {return}
+        let profile = app.bundleIdentifier.flatMap { options.profiles[$0] }
+        if profile?.enabled == false { return }
+        let delay = profile?.delay ?? 0
         let excel = options.excel && app.bundleIdentifier == "com.microsoft.Excel"
         let target = AXUIElementCreateApplication(pid)
         AXUIElementSetMessagingTimeout(target,0.025)
@@ -135,7 +174,7 @@ final class Controller: NSObject, NSApplicationDelegate {
         let raised=AXUIElementPerformAction(win,kAXRaiseAction as CFString) == .success
         guard raised || (excel && !active && front.map({CFEqual($0,win)}) == true) else {failures+=1;outcome="raiseFailed";return}
         if !active {AXUIElementSetAttributeValue(target,kAXFrontmostAttribute as CFString,kCFBooleanTrue)}
-        if excel {
+        if excel || (delay > 0 && app.bundleIdentifier != Options.excelID) {
             // Excel can expose the grid as a layout area, cell or window.
             // AX queries bypass stale NSWorkspace activation notifications inside the tap.
             outcome="focusTimeout"
@@ -143,8 +182,8 @@ final class Controller: NSObject, NSApplicationDelegate {
             repeat {
                 if attribute(target,kAXFrontmostAttribute) as? Bool == true,
                    let current=attribute(target,kAXFocusedWindowAttribute), CFEqual(current,win) {
-                    if excelGrid(app.bundleIdentifier,role) || role == kAXWindowRole {
-                        usleep(useconds_t(options.delay * 1000))
+                    if !excel || excelGrid(app.bundleIdentifier,role) || role == kAXWindowRole {
+                        usleep(useconds_t(delay * 1000))
                         guard let check=attribute(target,kAXFocusedWindowAttribute), CFEqual(check,win),
                               attribute(target,kAXFrontmostAttribute) as? Bool == true else {outcome="focusChanged";return}
                         // Preserve the single physical down and its window, flags and click count.
@@ -152,7 +191,7 @@ final class Controller: NSObject, NSApplicationDelegate {
                             event.timestamp=now.timestamp
                         }
                     }
-                    excelCount += 1
+                    if excel { excelCount += 1 }
                     outcome="ready"
                     break
                 }
