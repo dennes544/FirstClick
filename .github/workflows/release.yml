@@ -1,0 +1,61 @@
+name: Release FirstClick
+on:
+  push:
+    tags: ['v*']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: firstclick-release
+  cancel-in-progress: false
+
+jobs:
+  release:
+    runs-on: macos-15
+    timeout-minutes: 15
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          persist-credentials: false
+      - name: Validate release version
+        shell: bash
+        run: |
+          set -euo pipefail
+          version=$(plutil -extract CFBundleShortVersionString raw Info.plist)
+          [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          if [[ "$GITHUB_EVENT_NAME" == workflow_dispatch ]]; then
+            [[ "$GITHUB_REF" == refs/heads/main ]]
+          else
+            [[ "$GITHUB_REF" == "refs/tags/v$version" ]]
+          fi
+          echo "TAG=v$version" >> "$GITHUB_ENV"
+      - name: Build, test and verify the packaged app
+        run: |
+          set -euo pipefail
+          bash build.sh
+          mkdir dist
+          mv ../FirstClick.zip dist/
+          cd dist
+          ditto -x -k FirstClick.zip "$RUNNER_TEMP/check"
+          codesign --verify --strict --deep "$RUNNER_TEMP/check/FirstClick.app"
+          "$RUNNER_TEMP/check/FirstClick.app/Contents/MacOS/FirstClick" --test
+          shasum -a 256 FirstClick.zip > FirstClick.zip.sha256
+          shasum -a 256 -c FirstClick.zip.sha256
+      - name: Publish GitHub release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          if [[ "$GITHUB_EVENT_NAME" == workflow_dispatch ]]; then
+            if gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/$TAG" >/dev/null 2>&1; then
+              echo "Tag already exists. Use a new version." >&2
+              exit 1
+            fi
+          fi
+          gh release create "$TAG" dist/FirstClick.zip dist/FirstClick.zip.sha256 \
+            --target "$GITHUB_SHA" --title "FirstClick $TAG" --generate-notes \
+            --notes "Apple silicon · macOS 14+ · Локальная подпись, без нотариального заверения Apple. / Ad hoc signed, not notarized by Apple."
