@@ -4,7 +4,7 @@
 
 [Русский](#ru) · [English](#en) · [MIT](LICENSE)
 
-**0.4 · macOS 14+ · Apple silicon**
+**0.5.0 · macOS 14+ · Apple silicon**
 
 <a id="ru"></a>
 ## Русский
@@ -38,6 +38,16 @@ open ../FirstClick.zip
 FirstClick получает событие нажатия левой кнопки через CGEventTap, определяет окно под курсором через Accessibility и пытается активировать его до передачи исходного нажатия. Дополнительный клик не создаётся. Нажатия с модификаторами и последующие нажатия в серии проходят без вмешательства. Результат зависит от того, как приложение предоставляет доступ к своим окнам.
 
 Настройки, тип последнего элемента Excel, результат обработки и счётчик активаций хранятся локально. FirstClick не записывает содержимое ячеек и не отправляет телеметрию.
+
+### Обновления
+
+Начиная с 0.5.0 выбери **Проверить обновления…** в меню FirstClick. Приложение обращается к последнему стабильному выпуску [GitHub Releases](https://github.com/dennes544/FirstClick/releases) только по команде. После подтверждения оно скачивает FirstClick.zip, сверяет размер и SHA-256 с метаданными GitHub, проверяет целостность подписи, идентификатор и версию приложения. Если macOS не запустит обновление, FirstClick попытается восстановить предыдущую копию.
+
+Сборки пока подписаны локально без нотариального заверения Apple. Проверка целостности опирается на доверие к репозиторию и GitHub и не подтверждает личность издателя. macOS может заблокировать загрузку приложения или снова запросить универсальный доступ. Для перехода с 0.4 и старше установи первую версию с обновлятором вручную.
+
+### Выпуск версии
+
+Обнови версию в Info.plist (формат X.Y.Z) и увеличь номер сборки. После успешной проверки main запусти **Actions → Release FirstClick → Run workflow** для main или отправь тег vX.Y.Z на соответствующий коммит. Используй один способ. GitHub Actions публикует FirstClick.zip и FirstClick.zip.sha256. Проверить архив можно командой `shasum -a 256 -c FirstClick.zip.sha256` в папке с обоими файлами.
 
 ### Проверка
 
@@ -77,6 +87,16 @@ Click the cursor icon in the menu bar and choose **Настройки…** (Sett
 FirstClick receives left mouse presses through CGEventTap, identifies the window under the pointer using Accessibility and tries to activate it before forwarding the original press. It never generates a second click. Modified clicks and subsequent presses in a multi-click sequence pass through unchanged. Results depend on how each app exposes its windows to Accessibility.
 
 Settings, the last Excel element role, processing result and activation count stay on your Mac. FirstClick does not record cell contents or send telemetry.
+
+### Updates
+
+Starting with 0.5.0, choose **Проверить обновления…** (Check for Updates) in the menu bar. FirstClick contacts the latest stable [GitHub release](https://github.com/dennes544/FirstClick/releases) only on request. After confirmation it downloads FirstClick.zip, checks the size and SHA-256 against GitHub metadata, verifies signature integrity, bundle ID and version, then replaces and relaunches the app. If macOS refuses to launch the new copy, FirstClick attempts to restore the previous one.
+
+Builds are ad hoc signed and not notarized. Verification trusts GitHub and the repository and does not authenticate the publisher. macOS may block the app or request Accessibility access again. Users of 0.4 and earlier must install the first updater-enabled build manually.
+
+### Publishing a version
+
+Set the version in Info.plist to X.Y.Z and increment the build number. Once main passes CI, either run **Actions → Release FirstClick → Run workflow** on main or push the matching vX.Y.Z tag. Use one method per version. Actions publishes FirstClick.zip and FirstClick.zip.sha256. Run `shasum -a 256 -c FirstClick.zip.sha256` in the folder containing both downloads.
 
 ### Testing
 

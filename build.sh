@@ -11,7 +11,7 @@ for n in 16 32 128 256 512;do
  sips -z "$((2*n))" "$((2*n))" Icon.png --out "$icons/icon_${n}x${n}@2x.png" >/dev/null
 done
 iconutil -c icns "$icons" -o "$app/Contents/Resources/FirstClick.icns"
-xcrun swiftc -O -swift-version 5 -target arm64-apple-macos14.0 main.swift Settings.swift -o "$app/Contents/MacOS/FirstClick"
+xcrun swiftc -O -swift-version 5 -target arm64-apple-macos14.0 main.swift Settings.swift Updater.swift -o "$app/Contents/MacOS/FirstClick"
 codesign --force --sign - "$app"
 codesign --verify --strict "$app"
 "$app/Contents/MacOS/FirstClick" --test

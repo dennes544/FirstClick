@@ -82,7 +82,7 @@ struct SettingsView:View {
             }.formStyle(.grouped)
             Divider()
             HStack{
-                Text("0.4  ·  Настройки хранятся на этом Mac").foregroundStyle(.secondary).font(.caption)
+                Text("\(Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "")  ·  Настройки хранятся на этом Mac").foregroundStyle(.secondary).font(.caption)
                 Spacer()
                 Button("Готово"){ NSApp.keyWindow?.close() }.keyboardShortcut(.defaultAction)
             }.padding(16)

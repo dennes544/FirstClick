@@ -37,6 +37,7 @@ jobs:
         run: |
           set -euo pipefail
           bash build.sh
+          bash Tests/run.sh
           mkdir dist
           mv ../FirstClick.zip dist/
           cd dist

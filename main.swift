@@ -13,6 +13,7 @@ if CommandLine.arguments.contains("--test") {
     precondition(!eligible(.maskCommand,1) && !eligible(.maskShift,1) && !eligible([],2))
     precondition(excelGrid("com.microsoft.Excel","AXLayoutArea"))
     precondition(!excelGrid("com.microsoft.Word","AXLayoutArea") && !excelGrid("com.microsoft.Excel","AXButton"))
+    UpdatePackage.test()
     print("Filters OK")
     exit(0)
 }
@@ -53,8 +54,9 @@ final class Controller: NSObject, NSApplicationDelegate {
     func applicationDidFinishLaunching(_ notification:Notification) {
         AXUIElementSetMessagingTimeout(system,0.025)
         let menu = NSMenu()
+        let check=NSMenuItem(title:"Проверить обновления…",action:#selector(checkUpdates),keyEquivalent:"")
         let prefs=NSMenuItem(title:"Настройки…",action:#selector(settings),keyEquivalent:",")
-        for row in [stats,prefs,toggle,permission] { row.target=self; menu.addItem(row) }
+        for row in [stats,prefs,check,toggle,permission] { row.target=self; menu.addItem(row) }
         menu.addItem(.separator())
         menu.addItem(withTitle:"Завершить FirstClick",action:#selector(NSApplication.terminate(_:)),keyEquivalent:"q")
         item.menu=menu
@@ -66,6 +68,7 @@ final class Controller: NSObject, NSApplicationDelegate {
         if !AXIsProcessTrusted() { _ = AXIsProcessTrustedWithOptions(["AXTrustedCheckOptionPrompt": true] as CFDictionary) }
         NSWorkspace.shared.open(URL(string:"x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility")!)
     }
+    @MainActor @objc func checkUpdates() { Updater.shared.check() }
     @objc func pause() { enabled.toggle(); update() }
     func update() {
         trusted=AXIsProcessTrusted()
