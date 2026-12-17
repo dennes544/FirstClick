@@ -1,6 +1,7 @@
 name: Release FirstClick
 on:
   push:
+    branches: [main]
     tags: ['v*']
   workflow_dispatch:
     inputs:
@@ -18,6 +19,7 @@ concurrency:
 
 jobs:
   release:
+    if: github.event_name == 'workflow_dispatch' || github.ref_type == 'tag' || github.event.before == 'f8c341dd1e0ace18c0c3637b7ba1224ef7ea58fe'
     runs-on: macos-15
     timeout-minutes: 45
     permissions:
@@ -32,8 +34,8 @@ jobs:
           set -euo pipefail
           version=$(plutil -extract CFBundleShortVersionString raw Info.plist)
           [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
-          if [[ "$GITHUB_EVENT_NAME" == workflow_dispatch ]]; then
-            [[ "$GITHUB_REF" == refs/heads/main ]]
+          if [[ "$GITHUB_REF" == refs/heads/main ]]; then
+            [[ "$version" == 0.5.1 ]]
           else
             [[ "$GITHUB_REF" == "refs/tags/v$version" ]]
           fi
@@ -62,7 +64,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          if [[ "$GITHUB_EVENT_NAME" == workflow_dispatch ]]; then
+          if [[ "$GITHUB_REF" == refs/heads/main ]]; then
             if gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/$TAG" >/dev/null 2>&1; then
               echo "Tag already exists. Use a new version." >&2
               exit 1

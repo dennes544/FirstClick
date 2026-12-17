@@ -2,7 +2,7 @@
 
 # FirstClick
 
-macOS 14+ · Apple silicon · [English](#english) · [MIT](LICENSE)
+**[Скачать последнюю версию](https://github.com/dennes544/FirstClick/releases/latest/download/FirstClick.zip)** · macOS 14+ · Apple silicon · [English](#english) · [MIT](LICENSE)
 
 FirstClick позволяет одним щелчком активировать окно и сразу выполнить действие в нём.
 
@@ -13,6 +13,8 @@ FirstClick работает в строке меню macOS. Оттуда мож�
 Приложение не записывает содержимое ячеек и не отправляет телеметрию.
 
 ## English
+
+**[Download the latest version](https://github.com/dennes544/FirstClick/releases/latest/download/FirstClick.zip)** · macOS 14+ · Apple silicon
 
 FirstClick lets you activate a window and interact with it in a single click.
 
