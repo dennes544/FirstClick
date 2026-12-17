@@ -46,6 +46,46 @@ func attribute(_ element: AXUIElement, _ key: String) -> CFTypeRef? {
     return v
 }
 
+// Some Excel grids expose an orphan AXUnknown with no AXWindow or AXParent.
+// Match the visible window by ID even when two workbooks have identical frames.
+private typealias WindowLookup = @convention(c) (AXUIElement, UnsafeMutablePointer<CGWindowID>) -> AXError
+private let lookupWindow: WindowLookup? = {
+    guard let symbol = dlsym(UnsafeMutableRawPointer(bitPattern: -2), "_AXUIElementGetWindow") else { return nil }
+    return unsafeBitCast(symbol, to: WindowLookup.self)
+}()
+
+func excelWindow(at point: CGPoint, pid: pid_t, target: AXUIElement) -> AXUIElement? {
+    guard let windows = CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID) as? [[String:Any]],
+          let top = windows.first(where: { entry in
+              guard entry[kCGWindowOwnerPID as String] as? Int32 == pid,
+                    let bounds = entry[kCGWindowBounds as String] as? NSDictionary,
+                    let rect = CGRect(dictionaryRepresentation: bounds) else { return false }
+              return rect.contains(point)
+          }),
+          top[kCGWindowLayer as String] as? Int == 0,
+          let number = top[kCGWindowNumber as String] as? CGWindowID,
+          let candidates = attribute(target, kAXWindowsAttribute) as? [AXUIElement] else { return nil }
+    if let lookupWindow {
+        for candidate in candidates {
+            var id: CGWindowID = 0
+            if lookupWindow(candidate, &id) == .success && id == number { return candidate }
+        }
+    }
+    // Without a window ID, only accept one unambiguous match.
+    guard let bounds = top[kCGWindowBounds as String] as? NSDictionary,
+          let rect = CGRect(dictionaryRepresentation: bounds) else { return nil }
+    let matches = candidates.filter { win in
+        var position = CGPoint.zero
+        var size = CGSize.zero
+        guard let p = attribute(win,kAXPositionAttribute), CFGetTypeID(p) == AXValueGetTypeID(),
+              let s = attribute(win,kAXSizeAttribute), CFGetTypeID(s) == AXValueGetTypeID(),
+              AXValueGetValue(p as! AXValue,.cgPoint,&position),
+              AXValueGetValue(s as! AXValue,.cgSize,&size) else { return false }
+        return CGRect(origin:position,size:size) == rect
+    }
+    return matches.count == 1 ? matches.first : nil
+}
+
 final class Controller: NSObject, NSApplicationDelegate {
     let item = NSStatusBar.system.statusItem(withLength:NSStatusItem.squareLength)
     let system = AXUIElementCreateSystemWide()
@@ -155,7 +195,10 @@ final class Controller: NSObject, NSApplicationDelegate {
                 UserDefaults.standard.set(excelCount,forKey:"ExcelPrepared")
             }
         }
-        let raw = role == kAXWindowRole ? hit : attribute(hit,kAXWindowAttribute)
+        var raw: CFTypeRef? = role == kAXWindowRole ? hit : attribute(hit,kAXWindowAttribute)
+        if raw == nil && excel && excelGrid(app.bundleIdentifier,role) {
+            raw = excelWindow(at: pt, pid: pid, target: target)
+        }
         guard let raw, CFGetTypeID(raw)==AXUIElementGetTypeID() else {outcome="noWindow";return}
         let win=raw as! AXUIElement
         AXUIElementSetMessagingTimeout(win,0.025)
