@@ -5,7 +5,14 @@ try fm.createDirectory(at:dir,withIntermediateDirectories:true)
 defer {try? fm.removeItem(at:dir)}
 let data = try Data(contentsOf:URL(fileURLWithPath:CommandLine.arguments[1]))
 let version = CommandLine.arguments[2]
-let staged=try unpackUpdate(data,version:version,directory:dir)
+let staged: URL
+if CommandLine.arguments.contains("--release") {
+    staged = try unpackUpdate(data,version:version,directory:dir)
+} else {
+    staged = try unpackUpdate(data,version:version,directory:dir,checkSigner: { app in
+        precondition((try? verifyReleaseSigner(app)) == nil, "Ad hoc build accepted")
+    })
+}
 let installed=dir.appendingPathComponent("Installed.app")
 try fm.createDirectory(at:installed,withIntermediateDirectories:true)
 let marker=installed.appendingPathComponent("old")

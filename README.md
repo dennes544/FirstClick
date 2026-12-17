@@ -4,7 +4,7 @@
 
 [Русский](#ru) · [English](#en) · [MIT](LICENSE)
 
-**0.5.0 · macOS 14+ · Apple silicon**
+**0.5.1 · macOS 14+ · Apple silicon**
 
 <a id="ru"></a>
 ## Русский
@@ -43,9 +43,11 @@ FirstClick получает событие нажатия левой кнопк�
 
 Начиная с 0.5.0 выбери **Проверить обновления…** в меню FirstClick. Приложение обращается к последнему стабильному выпуску [GitHub Releases](https://github.com/dennes544/FirstClick/releases) только по команде. После подтверждения оно скачивает FirstClick.zip, сверяет размер и SHA-256 с метаданными GitHub, проверяет целостность подписи, идентификатор и версию приложения. Если macOS не запустит обновление, FirstClick попытается восстановить предыдущую копию.
 
-Сборки пока подписаны локально без нотариального заверения Apple. Проверка целостности опирается на доверие к репозиторию и GitHub и не подтверждает личность издателя. macOS может заблокировать загрузку приложения или снова запросить универсальный доступ. Для перехода с 0.4 и старше установи первую версию с обновлятором вручную.
+Начиная с 0.5.1 обновлятор принимает только сборки с закреплённым сертификатом FirstClick. Релизы подписаны самоподписанным сертификатом без нотариального заверения Apple. При первом переходе установи релиз вручную из GitHub Releases. macOS может заблокировать запуск или попросить заново выдать универсальный доступ. При следующих обновлениях с тем же сертификатом разрешение обычно сохраняется.
 
 ### Выпуск версии
+
+Для релизов нужны секреты Actions `FIRSTCLICK_P12` (PKCS#12 в Base64) и `FIRSTCLICK_PASSWORD`. Проверить подпись без публикации можно через `verify_only` при ручном запуске. Обычная сборка CI использует ad hoc.
 
 Обнови версию в Info.plist (формат X.Y.Z) и увеличь номер сборки. После успешной проверки main запусти **Actions → Release FirstClick → Run workflow** для main или отправь тег vX.Y.Z на соответствующий коммит. Используй один способ. GitHub Actions публикует FirstClick.zip и FirstClick.zip.sha256. Проверить архив можно командой `shasum -a 256 -c FirstClick.zip.sha256` в папке с обоими файлами.
 
@@ -92,9 +94,11 @@ Settings, the last Excel element role, processing result and activation count st
 
 Starting with 0.5.0, choose **Проверить обновления…** (Check for Updates) in the menu bar. FirstClick contacts the latest stable [GitHub release](https://github.com/dennes544/FirstClick/releases) only on request. After confirmation it downloads FirstClick.zip, checks the size and SHA-256 against GitHub metadata, verifies signature integrity, bundle ID and version, then replaces and relaunches the app. If macOS refuses to launch the new copy, FirstClick attempts to restore the previous one.
 
-Builds are ad hoc signed and not notarized. Verification trusts GitHub and the repository and does not authenticate the publisher. macOS may block the app or request Accessibility access again. Users of 0.4 and earlier must install the first updater-enabled build manually.
+Starting with 0.5.1 the updater accepts only builds signed with the pinned FirstClick certificate. Releases are self-signed and not notarized by Apple. Install the first signed release manually from GitHub Releases. macOS may block the first launch or ask for Accessibility access again. Subsequent updates using the same certificate should retain that permission.
 
 ### Publishing a version
+
+Releases require Actions secrets `FIRSTCLICK_P12` (Base64 PKCS#12) and `FIRSTCLICK_PASSWORD`. Select `verify_only` when running manually to test signing without publishing. Regular CI uses ad hoc signing.
 
 Set the version in Info.plist to X.Y.Z and increment the build number. Once main passes CI, either run **Actions → Release FirstClick → Run workflow** on main or push the matching vX.Y.Z tag. Use one method per version. Actions publishes FirstClick.zip and FirstClick.zip.sha256. Run `shasum -a 256 -c FirstClick.zip.sha256` in the folder containing both downloads.
 

@@ -80,7 +80,17 @@ func checkedTool(_ path: String, _ arguments: [String]) throws {
     guard task.terminationStatus == 0 else { throw UpdateFailure("Проверка или распаковка приложения не удалась.") }
 }
 
-func unpackUpdate(_ data: Data, version: String, directory: URL) throws -> URL {
+func verifyReleaseSigner(_ app: URL) throws {
+    // Match the exact signing certificate, without relying on system trust settings.
+    let requirement = #"identifier "local.dennes544.FirstClick" and certificate leaf = H"1DA4EFE7F10D91D6FA8CA5CB47F8E92E149A515A""#
+    do {
+        try checkedTool("/usr/bin/codesign", ["--verify", "--strict", "-R=" + requirement, app.path])
+    } catch {
+        throw UpdateFailure("Подпись обновления не совпадает с сертификатом FirstClick. Установка отменена.")
+    }
+}
+
+func unpackUpdate(_ data: Data, version: String, directory: URL, checkSigner: (URL) throws -> Void = verifyReleaseSigner) throws -> URL {
     let archive = directory.appendingPathComponent("FirstClick.zip")
     try data.write(to:archive,options:.withoutOverwriting)
     try checkedTool("/usr/bin/ditto",["-x","-k",archive.path,directory.path])
@@ -96,6 +106,7 @@ func unpackUpdate(_ data: Data, version: String, directory: URL) throws -> URL {
         }
     }
     try checkedTool("/usr/bin/codesign",["--verify","--deep","--strict",app.path])
+    try checkSigner(app)
     guard let b = Bundle(url:app), b.bundleIdentifier == "local.dennes544.FirstClick",
           b.infoDictionary?["CFBundleShortVersionString"] as? String == version,
           b.infoDictionary?["CFBundleExecutable"] as? String == "FirstClick" else {
@@ -147,7 +158,7 @@ func unpackUpdate(_ data: Data, version: String, directory: URL) throws -> URL {
         let asset = try package.asset()
         guard let url = URL(string:asset.browser_download_url),
               alert("Обновить FirstClick до \(package.version)?",
-                    "Версия \(current) будет заменена, затем приложение перезапустится. Архив проверяется по SHA-256 GitHub. Подпись локальная, без подтверждения издателя Apple. Может потребоваться повторный доступ к управлению Mac.",
+                    "Версия \(current) будет заменена, затем приложение перезапустится. Архив проверяется по SHA-256 GitHub. Проверяется сертификат FirstClick. Нотариального заверения Apple нет. Может потребоваться повторный доступ к управлению Mac.",
                     accept:"Скачать и установить") else {return}
         let live = Bundle.main.bundleURL
         let parent = live.deletingLastPathComponent()

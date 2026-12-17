@@ -3,6 +3,11 @@ on:
   push:
     tags: ['v*']
   workflow_dispatch:
+    inputs:
+      verify_only:
+        description: "Test signing without publishing a release"
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -33,11 +38,16 @@ jobs:
             [[ "$GITHUB_REF" == "refs/tags/v$version" ]]
           fi
           echo "TAG=v$version" >> "$GITHUB_ENV"
-      - name: Build, test and verify the packaged app
+      - run: bash build.sh
+      - name: Sign release in temporary keychain
+        env:
+          FIRSTCLICK_P12: ${{ secrets.FIRSTCLICK_P12 }}
+          FIRSTCLICK_PASSWORD: ${{ secrets.FIRSTCLICK_PASSWORD }}
+        run: bash sign-release.sh
+      - name: Verify release signer and packaged app
         run: |
           set -euo pipefail
-          bash build.sh
-          bash Tests/run.sh
+          bash Tests/run.sh --release
           mkdir dist
           mv ../FirstClick.zip dist/
           cd dist
@@ -47,6 +57,7 @@ jobs:
           shasum -a 256 FirstClick.zip > FirstClick.zip.sha256
           shasum -a 256 -c FirstClick.zip.sha256
       - name: Publish GitHub release
+        if: github.event_name == 'push' || !inputs.verify_only
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
@@ -59,4 +70,4 @@ jobs:
           fi
           gh release create "$TAG" dist/FirstClick.zip dist/FirstClick.zip.sha256 \
             --target "$GITHUB_SHA" --title "FirstClick $TAG" --generate-notes \
-            --notes "Apple silicon · macOS 14+ · Локальная подпись, без нотариального заверения Apple. / Ad hoc signed, not notarized by Apple."
+            --notes "Apple silicon · macOS 14+ · Самоподписанный сертификат FirstClick, без нотариального заверения Apple. / Self-signed by FirstClick, not notarized by Apple."
