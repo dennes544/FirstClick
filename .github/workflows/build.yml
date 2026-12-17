@@ -9,7 +9,7 @@ permissions:
 
 jobs:
   build:
-    runs-on: macos-15
+    runs-on: macos-26
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
@@ -17,3 +17,11 @@ jobs:
           persist-credentials: false
       - run: bash build.sh
       - run: bash Tests/run.sh
+      - name: Save tested app for 7 days
+        if: github.event_name == 'push'
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: FirstClick-arm64
+          path: ../FirstClick.zip
+          if-no-files-found: error
+          retention-days: 7
